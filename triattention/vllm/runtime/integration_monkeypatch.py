@@ -213,7 +213,7 @@ def _patched_scheduler_update_from_output(self, scheduler_output, model_runner_o
     compression_events = _read_triattention_events_from_kv_cache_events(
         model_runner_output,
     )
-    source = "kv_connector_output.kv_cache_events" if compression_events else None
+    source = "kv_connector_output.triattention_compression_events" if compression_events else None
     if not compression_events:
         compression_events = getattr(
             model_runner_output,
@@ -708,6 +708,20 @@ def install_vllm_integration_monkeypatches(
     global _ORIG_WORKER_INIT_DEVICE, _ORIG_WORKER_EXECUTE_MODEL
     global _ORIG_KVCACHE_ALLOCATE_SLOTS, _ORIG_ENGINE_CORE_STEP_WITH_BATCH_QUEUE
     global _PATCHED_SCHEDULER_ACTIVE, _PATCHED_WORKER_ACTIVE
+
+    # Apply vLLM source-tree-equivalent patches (KVConnectorOutput carrier field,
+    # KVOutputAggregator event combination, loggers visibility marker) before any
+    # TriAttention runtime code touches the patched structures. Idempotent.
+    try:
+        from .vllm_source_patches import install_vllm_source_patches
+
+        install_vllm_source_patches()
+    except Exception as exc:  # pragma: no cover - safety guard
+        logger.warning(
+            "[TriAttention] vLLM source patches failed to apply: %s: %s",
+            type(exc).__name__, exc,
+        )
+
     if _PATCHED:
         if patch_worker and not _PATCHED_WORKER_ACTIVE:
             _install_worker_patches(_resolve_vllm_gpu_worker_class())

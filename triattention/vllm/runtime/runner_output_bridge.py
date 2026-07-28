@@ -317,7 +317,14 @@ def _attach_triattention_events_via_kv_cache_events(
 
             kco = KVConnectorOutput()
             setattr(target, "kv_connector_output", kco)
-        kco.kv_cache_events = _TriattentionEventBag(pending_events)
+        # Route through the dedicated triattention_compression_events carrier
+        # (added by vllm_source_patches) instead of overloading kv_cache_events,
+        # so TriAttention events do not collide with native KV cache events.
+        existing = getattr(kco, "triattention_compression_events", None)
+        if existing is not None:
+            existing.events.extend(pending_events)
+        else:
+            kco.triattention_compression_events = _TriattentionEventBag(pending_events)
         return True
     except Exception:
         return False
@@ -330,7 +337,9 @@ def _read_triattention_events_from_kv_cache_events(
     kco = getattr(model_runner_output, "kv_connector_output", None)
     if kco is None:
         return None
-    bag = getattr(kco, "kv_cache_events", None)
+    # Read from the dedicated triattention_compression_events carrier rather
+    # than kv_cache_events (see vllm_source_patches).
+    bag = getattr(kco, "triattention_compression_events", None)
     if bag is None:
         return None
     events = getattr(bag, "events", None)
